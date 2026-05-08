@@ -1,0 +1,44 @@
+const router     = require('express').Router();
+const bcrypt     = require('bcryptjs');
+const jwt        = require('jsonwebtoken');
+const User       = require('../models/User');
+const authMiddleware = require('../middleware/auth');
+
+const JWT_SECRET = process.env.JWT_SECRET || 'lbs-secret-key-jims-2026';
+
+// POST /api/auth/login
+router.post('/login', async (req, res) => {
+  try {
+    const { email, password } = req.body;
+    if (!email || !password)
+      return res.status(400).json({ error: 'Email and password are required' });
+
+    const user = await User.findOne({ email });
+    if (!user || !bcrypt.compareSync(password, user.password))
+      return res.status(401).json({ error: 'Invalid email or password' });
+
+    const token = jwt.sign(
+      { id: user.id, email: user.email, role: user.role },
+      JWT_SECRET,
+      { expiresIn: '7d' }
+    );
+
+    const { password: _, __v, ...safeUser } = user.toObject();
+    res.json({ user: safeUser, token });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// GET /api/auth/me
+router.get('/me', authMiddleware, async (req, res) => {
+  try {
+    const user = await User.findOne({ id: req.user.id }, { password: 0, __v: 0 });
+    if (!user) return res.status(404).json({ error: 'User not found' });
+    res.json(user);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+module.exports = router;
